@@ -1,0 +1,10 @@
+{
+  "_comment": "For graphcraft-memory (a knowledge-graph memory mod), when installed: hooks/graphcraft.ts leaves these files in its feeds folder, and graphcraft-memory runs adapter.py on each one that changed. zonecraft works the same without it.",
+  "name": "zonecraft",
+  "vocabulary": "graphcraft/vocabulary.json",
+  "adapter": "graphcraft/adapter.py",
+  "sources": [
+    {"id": "conflicts", "file": "conflicts.json", "title": "Mod conflicts (zonecraft)"},
+    {"id": "crashes", "file": "crashes.json", "title": "Game crashes (zonecraft)"}
+  ]
+}

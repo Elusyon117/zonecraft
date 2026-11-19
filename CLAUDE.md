@@ -5,14 +5,15 @@ This repository is the zonecraft Claude Code plugin (the repo root is the plugin
 
 - `skills/zonecraft/SKILL.md` is what Claude loads in a mod session: the rules and the map of `knowledge/`. Read it
   first; its rules apply here too.
-- Layout: `knowledge/` (what is known), `tools/` (`setup/`, `build/`, `editor/`, `blueprints/`, `pak/`, shared
+- Layout: `graphcraft/` (facts for graphcraft-memory, when installed: `feeder.json`, `vocabulary.json`, `adapter.py`;
+  `hooks/graphcraft.ts` writes the files it reads), `knowledge/` (what is known), `tools/` (`setup/`, `build/`, `editor/`, `blueprints/`, `pak/`, shared
   `common.ps1` / `hconf.py` / `config.json`), `templates/` (a new mod's files), `probe/`, `tests/`, `assets/` (logo,
   icon generator), `.claude-plugin/` (manifest, marketplace, icon).
 - Tools find the mod by walking up from the current folder to `mod.json`; never assume a tool runs from this repo.
 - Keep everything generic: no mod-specific history (that goes in a mod's `zonekit/README.md`) and no user- or
   machine-specific values (paths and accounts belong in `%LOCALAPPDATA%\zonecraft\settings.json`).
 - The repo is public: nothing private (credentials, emails, personal files) in knowledge, tools or commit messages.
-- Before pushing: `py -I tests/test_bp_nodes.py`, `py -I tests/test_gamedata.py`, `py -I tests/test_conflicts.py`, `py -I tests/test_paste_view.py`, `claude plugin test .` (the panels' tests in `tests/*.test.tsx`), `claude plugin validate .`, and bump `version` in
+- Before pushing: `py -I tests/test_bp_nodes.py`, `py -I tests/test_gamedata.py`, `py -I tests/test_conflicts.py`, `py -I tests/test_paste_view.py`, `py -I tests/test_graphcraft.py`, `claude plugin test .` (the panels' tests in `tests/*.test.tsx`), `claude plugin validate .`, and bump `version` in
   `.claude-plugin/plugin.json` for a release (installed copies update only on a new version).
 - The logo and the icon come from `assets/make_logo.py` (`<out>.gif` for the logo, `<out>.png` for the icon).
   Clawd's scenes come from `assets/clawd_scenes.py`: `hooks/clawd.ts` for the panels, `<out>.png sheet` to check

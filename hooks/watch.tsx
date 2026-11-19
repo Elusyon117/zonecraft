@@ -7,6 +7,7 @@ import type { EngineInterface as Engine, On } from 'claude-code'
 
 import type { CrashInfo, LogEvent, PackageInfo, RcInfo, WatchState } from '../types'
 import { activeModRoot, age, clock, dashboard, readSettings, runJson } from './data'
+import { feedCrash } from './graphcraft'
 import { action, ORANGE, RUST, scene, section, top } from './theme'
 
 export const LOGS_PANE = 'zonecraft-logs'
@@ -89,6 +90,7 @@ async function pollOnce($: Engine) {
       return f.next
     })
     for (const t of toasts) await $.ui.toast(t)
+    if (poll.crash) await feedCrash($, poll.crash, root)
   } finally {
     busy = false
   }

@@ -1,0 +1,17 @@
+{
+  "_comment": "zonecraft's types and predicates for graphcraft-memory. Each predicate's description is its rule: the types before the predicate word are its allowed sources, those after it its targets.",
+  "types": {
+    "MOD": "A Stalker 2 mod: one of yours, or one installed in ~mods.",
+    "ASSET": "A game package or GameData cfg file that mods replace or patch.",
+    "CRASH_FAMILY": "A known kind of game crash, from zonecraft's crash rules, with its advice in the description.",
+    "KNOWLEDGE_TOPIC": "A zonecraft knowledge file, such as animation.md."
+  },
+  "predicates": {
+    "overrides": "MOD overrides ASSET (ships its own copy)",
+    "patches": "MOD patches ASSET (a cfg patch)",
+    "conflicts_with": "MOD conflicts_with MOD (both change the same thing; which is right is unclear)",
+    "wins_over": "MOD wins_over MOD (both change the same thing; this one loads later and its version is used)",
+    "crashed_with": "MOD crashed_with CRASH_FAMILY (the game crashed this way while working on this one)",
+    "advice_in": "CRASH_FAMILY advice_in KNOWLEDGE_TOPIC"
+  }
+}

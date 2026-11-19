@@ -148,6 +148,10 @@ copy, features done, conflicts). Pick one to open its page.
 | `/zonecraft-logs` | Packaging, crashes and log warnings |
 | *(automatic)* | The Build & test band above the prompt, while you press **Package Mod** |
 
+With [graphcraft-memory](https://github.com/Elusyon117/graphcraft-memory) installed too, Claude also remembers the
+last conflict check and each crash the watcher recognised (which mods override which asset, who wins, which crash
+hit which mod and where the advice is), and brings them back when you mention them. Without it, nothing changes.
+
 ## Handy things to say
 
 | Say | What happens |

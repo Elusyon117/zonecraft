@@ -7,6 +7,7 @@ import type { EngineInterface as Engine, On } from 'claude-code'
 
 import type { Conflict, ConflictReport } from '../types'
 import { age, knownMods, readSettings, runJson } from './data'
+import { feedConflicts } from './graphcraft'
 import { action, ORANGE, RUST, scene, section, top } from './theme'
 
 export const CONFLICTS_PANE = 'zonecraft-conflicts'
@@ -49,6 +50,7 @@ async function scan($: Engine) {
       const report = r.value
       await update($, conflictState, s => ({ ...s, report, isScanning: false }))
       await $.store.set(STORE, report)
+      await feedConflicts($, report)
       const mine = report.conflicts.filter(c => c.isYours && c.verdict !== 'same').length
       await $.ui.toast(`Conflict check: ${report.mods.length} mods, ${report.conflicts.filter(c => c.verdict !== 'same').length} conflicts (${mine} with your mods).`)
     } else {
