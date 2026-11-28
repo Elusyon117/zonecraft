@@ -90,6 +90,17 @@ Remove an element: `PreinstalledUpgrades : struct.begin {bpatch}` / `[0] : remov
 `Content/GameLite/ModGameData/<Mod>/<Type>/` (loaded through the GameFeatureData's AddConfigsPath; PIR, ZST, Sleeping
 Bag do this), inheriting with `{refurl=../EffectPrototypes.cfg; refkey=[0]}` or `{refkey=[0]}`.
 
+**Exceptions seen with new items (custom knife, weapon and NPC mods, 2026-10/11).** Both results stand beside the
+rules above; check which applies to your files.
+- Placement: in retail, a mod's inventory items under `ModGameData/<Mod>/ItemPrototypes/` did not spawn, even with a
+  `Type`, while the same kind of item under `GameData/ItemPrototypes/` did (one knife mod, one package; another
+  released mod does load its items from `ModGameData`, so the cause is open). Custom weapon mods also shipped their
+  prototypes as uniquely named files under `GameData/`. Test a new item in retail before building on either route.
+- `refurl`: in the Zone Kit, `refurl=../<File>.cfg` in mod fragments under `GameData/` was resolved against the mod
+  folder, so templates were not inherited and spawning the item crashed PIE (stack overflow).
+  `refurl=@BaseGame/<path from GameData>` inherited correctly (checked in PIE and in a released NPC mod's files; retail
+  weapons using it were not checked separately). Restart the editor after changing it.
+
 **Per-field last-wins.** Two mods bpatching the same field of the same prototype: the later-loaded wins that field
 only; different fields in the same file coexist (e.g. grEdit recoil + OXA reload arrays).
 
@@ -112,3 +123,13 @@ the cache found. In the kit, cfgs of the selected mod apply in PIE.
 - Weapons: `WeaponData/WeaponGeneralSetupPrototypes.cfg` (every weapon redeclares its own arrays, so a template patch
   does not reach them); NPC/player split is in `CharacterWeaponSettingsPrototypes/`.
 - Input contexts: `InputMappingContextPrototypes.cfg`; PC settings defaults: `SettingsVariablesPC.cfg`.
+
+## Editing and loading traps (2026-10/11)
+- Keep GSC's format: 3-space indent, no blank lines, CRLF with BOM, `{refkey=[X]}` bracketed. A pak with a differently
+  formatted `MeshGeneratorPrototypes.cfg` made the game ask "broken formatting ... format it?" at start (which of the
+  differences it checks was not isolated). `sed -i` strips CRLF.
+- A new item whose template keys were not inherited (e.g. no `Slot` / `AttachType`) can crash PIE with a stack overflow
+  on spawn; check the editor log for "missing child for Key".
+- Restart the editor after adding or changing item prototypes (a reload may keep the old definition) and never reload
+  cfgs while PIE runs (crash).
+- Generators: check the written file still has each key (a bad regex replacement once left a bare value line).

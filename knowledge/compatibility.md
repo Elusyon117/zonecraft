@@ -67,6 +67,10 @@ conflict with every other mod shipping that asset, and whichever loses loses *al
   own arrays, `ReloadTime_Minus*` effects on magazines, and **overrides 38 vanilla `AnimCollection_fp_*`** (the
   player's per-weapon animation collections). Never override those; per-weapon cfg presets would fight OXA and miss
   its weapons.
+- **OXA Prototype** (OXA's weapon base): its replaced weapon skeletons carry extra sockets (e.g. `ScopeSocketA1/A2`,
+  `ScopeSocketB`, `GripSocketA/B/C`, `*_105` variants) that neither vanilla nor the kit has. A mod gun using its sights
+  or attachments requires it, can only be checked in retail, and its overlay icons are registered to its own body art
+  (other framing misaligns them). Your own AnimCollection copy needs attach / reload entries for each (`weapons.md`).
 - **grEdit Ballistics**: recoil/dispersion bpatches in the weapon file; **Better Stamina** patches Player
   `StaminaPerAction.Sprint`; **PIR** patches Player vitals and sleep-mechanic effects. All patch-file mods: only the
   same field collides.

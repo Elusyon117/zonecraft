@@ -146,3 +146,19 @@ Blueprint "Float" variables are doubles. `BlueprintEditorLibrary.add_member_vari
 - `Print String` is stripped in Shipping: trace with visible side effects or a dev-box probe (`diagnostics.md`).
 - Anim notify / linked-layer pins: a Linked Anim Graph node only exposes an `In Pose` pin if the target's AnimGraph
   function has one; our pass-through ABP never offered it (dead end, `animation.md`).
+
+## Editor Python limits met in weapon and character work (2026-10/11)
+- `unreal.Rotator` takes (roll, pitch, yaw).
+- Montage slot tracks, sections and the first segment's anim reference are not settable (the tester swaps the
+  reference by hand). Notifies can be retimed or read through `AnimationLibrary`; `rate_scale`, AnimCollection maps and
+  an AnimBP CDO's `weapon_anim_collection` are writable; sequence tracks can be rewritten with
+  `AnimationDataController`.
+- Editing copies from a mesh's `materials` array does not stick: rebuild the array. Re-importing over an existing
+  skeletal mesh can leave no material slots or WorldGridMaterial; re-importing static parts can reset slots to None.
+  Read slots back after every import. Imported material slot names are not writable.
+- Deleting empty polygon groups shifts later material slot indices.
+- Socket names and `bone_name` are read-only on mesh sockets (`weapons.md` § Custom-model weapons).
+- NiagaraSystem parameters and emitters are not exposed: recolour a copy by hand in the Niagara editor.
+- numpy and PIL in the kit's Python were broken: run image / array work in a separate Python.
+- `merge_static_mesh_actors` lives on `StaticMeshEditorSubsystem` (no `EditorStaticMeshLibrary` merge in 5.5); one
+  merge call returned None, added an `SM_` prefix and left the asset unsaved in memory.

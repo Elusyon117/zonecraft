@@ -62,3 +62,11 @@ registry and shader library, so new assets of different mods cannot collide. The
 mods automatically when you select them (`LogModKitGameFeaturesManager` shows it). Do not edit the generated Game
 Feature Data asset (`/<Mod>/<Mod>`) or its actions. The `.uplugin` needs `"Mod": true` (plus the game-feature fields
 `pipeline.md` § 1 lists) or it is not treated as a mod.
+
+## Placeholder traps from Python (NPC and patrol, 2026-11)
+- An NPC placeholder for a mod NPC reported "Not found prototype with SID" and wrote no cfg.
+- A `PatrolPlaceHolder` left on DLC `BaseGame` wrote its cfg under the vanilla `GameData/SpawnActorPrototypes/<Level>/`
+  path: check where cfgs landed before packaging.
+- `EditorPatrolPoint.location` is relative to the patrol actor.
+- PIE reads placeholders from `SpawnActorPrototypes/UEDPIE_0_<Level>/<Level>/` and the mod's ModGameData
+  `SpawnActorPrototypes.cfg`. Removed actors can leave stale cfgs behind.

@@ -58,3 +58,11 @@ showed `MovementPlayRate` was a struct with `RightValue / ForwardValue / PlayRat
   contextual_action/...). Skeleton `/Game/_STALKER2/SkeletalMeshes/SK_stalker_Skeleton`.
 - UI: `/Game/GameLite/FPS_Game/UIRemaster/...` (e.g. `Dialogue/W_DialogueView`, `W_SkipHintView`).
 - ModKit classes for mods: `ModWorldSubsystem` (see `runtime-host.md`), GameFeatureData per mod.
+
+## Play In Editor (2026-10/11)
+- PIE runs the real player in a mod's own test level (floor, PlayerStart, lights; the project's default game mode
+  applies). The shipped `Actor_Packaging_Test_Map_WP` has no ground. One build had no File > New Level: create the level
+  from Python.
+- AI did not run in such a test level (spawned NPCs and mutants had no controller): judge NPC behaviour in retail or on
+  a vanilla map.
+- Third-party mods (e.g. OXA Prototype) are not in the kit: their sockets and items can only be checked in retail.

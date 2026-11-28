@@ -60,3 +60,63 @@ Grep the kit's copies for the exact paths before writing (`zonekit.md`); NPC and
    `{bpatch}` patch. GSC's guide copies the whole cfg file; a patch does the same without replacing other mods' edits.
 4. Package and test. Bigger player animation work (montage layers, AnimBP overrides and their crash families):
    `animation.md`.
+
+## Custom-model weapons (verified in custom rifle, SMG and revolver mods, 2026-10/11)
+**Meshes and materials**
+- `WeaponsStaticMeshParts` meshes are joint-local (pivot on the joint, in `jnt_offset` axes: X forward, Z up). Read
+  joint poses and part motion from the vanilla weapon before deciding which part goes on which joint.
+- Material parent `MI_PBR_Weapons`. A material without that parent chain lacks the first-person foreground FOV offset
+  and is drawn away from the hands; on a child, `ForegroundFOVEnabled = 1` turns it on.
+- **Give each part mesh one material.** Meshes with several slots showed retail-only blocky / streaked patches and the
+  wrong atlas on some surfaces (the editor looked fine); cfg `Materials` variants changed nothing. Splitting into
+  single-material meshes fixed it. On one gun with a merged frame, a copy of the affected part pushed 0.1 cm along its
+  normals, added as a separate part, hid the patches (cause unknown).
+- Cut and move geometry offline and import through the normal FBX importer:
+  `StaticMesh.build_from_static_mesh_descriptions` drops normals and tangents.
+- `MeshPrototypes` has `ScaleX/Y/Z` but no position offset, and scaling did not hide a grip mesh (use a blank mesh).
+  `CompatibleAttachments` takes a socket, a per-weapon `MeshPrototypeSID` and rotation / scale, no offset: placement
+  comes from the weapon socket or from the attachment mesh's own pivot / sockets.
+
+**Sockets**
+- Skeleton sockets are shared with vanilla. `rename_socket` / editing a socket on a copied weapon skeletal mesh edits
+  the vanilla skeleton in memory and is lost on editor restart; `find_socket` also returns skeleton sockets, so require
+  `socket.get_outer()` to be your mesh. Mesh-only sockets are made by hand (Customize / Create Mesh Socket); Python
+  cannot name them. Otherwise attach to an existing socket and put the offset in the attachment mesh's own socket.
+- A mesh socket named like a bone (e.g. `jnt_clip_base`; customize a donor socket, rename it and drag it onto the
+  bone) wins over the bone in name lookups: it moves every magazine and keeps the reload animation.
+
+**Baked features through hidden preinstalled items** (`PreinstalledAttachmentsItemPrototypeSIDs` with
+`bHiddenInInventory = true`, plus a `CompatibleAttachments` entry; item `bPermanent`; give them no
+`WeaponSpecificIcon` or the technician screen draws them)
+- Suppressor: item from `ARSilencerTemplate`, invisible mesh with socket `SilencerMuzzle` at the suppressor tip.
+- Foregrip pose: item from `GripTemplate` with a blank / speck mesh. The hand position is fixed by the animation, so
+  move the modelled grip to the hand.
+- Laser: the beam starts at socket `LaserSocket` on the laser attachment's mesh, so a modelled laser gives no beam by
+  itself. Use a `LaserTemplate` / `LaserHPTemplate` item whose blank mesh has `LaserSocket` at the lens; own colours =
+  Niagara copies edited by hand (`LaserSight.VFXPath` / `PlayerVFXPath`).
+- Real weapon-mounted light (`EAttachType::WeaponFlashlight`): dead end, no light in PIE with either flashlight key.
+
+**Magazines and attachments that freeze the gun**
+- Reload montages are keyed by magazine item SID: `PlayerFirearmAnimCollection.internal_animations.reloading`. A
+  compatible magazine (or a new magazine SID) with no key freezes the gun; add the key (editable in Python) in your
+  collection copy.
+- Fitting a sight in hand needs `internal_animations.attaching_by_sid[<sight SID>]`; a missing entry freezes the gun.
+  The attach montage's `AnimNotify_AttachItem.binded_attach_sid` picks the model shown in the hand: one montage per
+  sight (`unreal.AnimationLibrary.get_animation_notify_events`).
+- Capacity comes from the magazine attachment's `MaxAmmo`, not the weapon's.
+
+**Aiming**
+- Keep sight sockets at the height the sight's aim data expects; lowering them leaves the ADS camera where it was.
+  Move the gun geometry instead (all own parts, magazines, sockets). Judge third-party sight alignment in retail.
+- A weapon AnimBP bone shift to move the ADS view is dropped after the last shot of a magazine (and on one revolver had
+  no effect in retail though it worked in PIE). Do not ship it. A mesh-only `AimSocket` override had no visible effect
+  in PIE on two guns.
+- Templates can carry an ADS zoom (`AimingFOVModifier` / `OffsetAimingFOVModifier`; 1.0 = none).
+
+**Dropped model and icon**
+- World mesh in the `jnt_offset` frame, no magazine baked in, with every socket the compatible list uses (missing ones
+  put attachments at the mesh origin; hidden preinstalls still render). Set `MeshInWorldPrototypeSID`; if that line is
+  lost the template's default (an AK) drops. Merge with `StaticMeshEditorSubsystem.merge_static_mesh_actors`.
+- Icon: 648x258, muzzle left, framed like the body art the attachment overlay icons were drawn for. A high-res
+  screenshot of the world mesh in the Static Mesh editor (Left ortho, Lit, manual EV100 about -3.2), cut out, looked
+  better than SceneCapture renders (those need `show_only_actor_components`; base-colour capture loses black parts).

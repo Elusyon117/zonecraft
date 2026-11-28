@@ -168,3 +168,11 @@ as Active Release*. New items wait for mod.io moderation. Private visibility wor
 Support site → Submit a request → New mod / Mod update; subject starting "New mod" or "Update mod"; the mod name; a
 Google Drive link to **one archive** (a folder of files is rejected); the mod's mod.io page; and two confirmations:
 it references no assets outside itself (e.g. another mod's) and contains nothing malicious or inappropriate.
+
+## 8. Protecting work (2026-10)
+- **Uninstalling or reinstalling the Zone Kit deletes `Stalker2\Mods`** (every mod source, plus a `CLAUDE.md` kept in
+  the kit root); file recovery returned corrupt `.uasset`s. Copy `Stalker2\Mods` and `Stalker2\Saved` elsewhere before
+  any uninstall, update or verify, and after each session (a mirror in the mod repo does this).
+- Never give UnrealPak (or any tool that can write) a file in `~mods` or the kit as its target: passing a game `.utoc`
+  as the first argument overwrote it with an empty container. Work on a copy.
+- The cook takes backup files left in the mod's `Content` too (§ 4): keep backups outside the mod folder.

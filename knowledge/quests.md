@@ -201,6 +201,8 @@ Editor-only assets (Create Advanced Asset → Mod TextTool), never packaged them
 the refresh prompt or use **Tools → Refresh Mod TextTool**; unrefreshed texts are missing in PIE and in Quest Tool
 pickers. Package Mod generates a Mod Localization Database asset from them. Missing languages fall back to
 English. Log category `LogModTextToolManager`.
+- A fixed NPC name showed in game only after Package Mod regenerated the mod's localization database (PIE reads that
+  database, not the TextTool asset).
 
 ## Quest data configs (all under `GameLite/GameData`; in a mod put new prototypes in the mod's ModGameData folder,
 `config-files.md`)

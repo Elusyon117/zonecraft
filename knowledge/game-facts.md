@@ -163,3 +163,24 @@ mod learns something about the game itself. Line numbers refer to `<kit>\bp_api_
   and read the weight texts (`...InventoryWidget / LootGridWidget → WeightBar → CurrentWeightText`, `W_Text_C`,
   `TextWidget.GetText`) by finding them by path name. World stashes (`BP_Stash*`) are subclasses of the item
   container actors; the own stash is a native `PlayerStash` (Looting research 2026-10-09, kit only).
+
+## Knife (custom knife mod, 2026-10)
+- One global knife: `CoreVariables.cfg` `KnifePrototypeSID`, `KnifeSkeletal` (`SK_knife`), `KnifeAnimationBlueprint`;
+  stats in `MeleeWeaponPrototypes.cfg`. `InventoryEquipmentSlot::Knife` exists but no vanilla widget shows it.
+- The first-person knife is a natively spawned `SkeletalMeshComponent`: find it by mesh name and `Set Skeletal Mesh
+  Asset` + `Set Material` (works in retail). Replacement meshes use `SK_knife_Skeleton`; re-apply on a timer because
+  weapon switches rebuild it.
+
+## Items from Blueprint (custom knife mod, 2026-10)
+- A mod item with no `Type` did not spawn in retail; a template with `Type = EItemType::Other`, `Icon` and
+  `MeshPrototypeSID` did. `XCreateItemInInventoryByID` fails silently for an item the game rejected.
+- `ItemUsage` component SID dropdowns list base-game items only. The drag payload (`W_ItemDrag_C`) exposes no item SID,
+  and its icon brush is a shared static material. No BP or console call to remove an inventory item was found; a quest
+  `ItemRemove` node (started with `XStartQuestBySID`) does it (checked in PIE).
+
+## Mod NPCs (custom NPC mod, 2026-11)
+- Chain: ObjPrototype `(Custom)MeshGeneratorPrototypeSID` → mesh generator → body mesh entries; modular slots
+  (`Tor`, `Lch`, `Rhi`, `Rch`, `Fbe`...) add gear without Blueprints. Every armour item the NPC can wear needs a
+  matching `BodyArmor` entry (else a `LogMeshGenerator` warning). `VoiceModulatorSID` on those entries took effect.
+- Console spawn needs every argument: `XSpawnObjBySID <SID> <Rank> <bDestroyOnOffline> <Px> <Py> <Pz> <Pitch> <Yaw>
+  <Roll>`; with fewer, no actor appears.
