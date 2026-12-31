@@ -7,6 +7,8 @@ The script gets the zonecraft prelude first (MOD, MOD_ROOT, SHORT, UPLUGIN, KIT,
 Known limit: EditorAssetLibrary/AssetTools.duplicate_asset return None here for /Game sources; use run_headless.ps1.
 """
 import os
+import re
+import subprocess
 import sys
 import time
 
@@ -16,6 +18,26 @@ require("kit")
 
 sys.path.insert(0, os.path.join(KIT, "Engine/Plugins/Experimental/PythonScriptPlugin/Content/Python"))
 import remote_execution as re_  # noqa: E402
+
+
+def why_no_node():
+    """Why the editor did not answer: it is closed, the setting is off, or it is only still starting (or busy)."""
+    try:
+        with open(os.path.join(KIT, "Stalker2", "Config", "DefaultEngine.ini"), encoding="utf-8-sig", errors="replace") as f:
+            on = re.search(r"^bRemoteExecution=True", f.read(), re.M) is not None
+    except OSError:
+        on = False
+    try:
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
+                             timeout=10).stdout
+        is_open = "stalker2modeditor" in out.lower()
+    except (OSError, subprocess.SubprocessError):
+        is_open = None
+    if is_open is False:
+        return "the Zone Kit editor is not open"
+    if not on:
+        return "remote execution is not enabled: Project Settings > Plugins > Python"
+    return "remote execution is enabled, so the editor is still starting or busy: try again when its window is ready"
 
 
 def main():
@@ -38,7 +60,7 @@ def main():
     while time.time() < deadline and not r.remote_nodes:
         time.sleep(0.1)
     if not r.remote_nodes:
-        print("NO_EDITOR_NODE (editor not open, or remote execution not enabled in Project Settings)")
+        print(f"NO_EDITOR_NODE ({why_no_node()})")
         r.stop()
         sys.exit(2)
     r.open_command_connection(r.remote_nodes[0]["node_id"])

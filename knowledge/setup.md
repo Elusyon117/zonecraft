@@ -15,6 +15,8 @@ PowerShell; run `.ps1` tools as `powershell -ExecutionPolicy Bypass -File <path>
   never inside a repo), and ends with `check_setup.ps1`. Work through what it reports, in this order:
 
 ## 1. Things only the user can do (ask for them early; downloads are long)
+- **The Zone Kit is installed but not found** (its Epic manifest is missing, or it was copied): ask for its folder, the one
+  with `CreatePlainMod.bat`, and run `setup.ps1 -Kit <folder>`.
 - **The game** must be installed and updated. If `setup.ps1` can't find it (not Steam, unusual drive), ask where it
   is and write `"game"` (the folder that contains `Stalker2`, forward slashes) into the machine settings file.
 - **The Zone Kit**: "Open the Epic Games launcher, search the store for *S.T.A.L.K.E.R. 2 Zone Kit*, install it (it

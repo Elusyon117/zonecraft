@@ -241,7 +241,11 @@ English. Log category `LogModTextToolManager`.
 ## Traps
 - Spawned quest NPCs ignore contextual actions until given a Set AI Behavior Stay → Contextual Action, or Reset AI.
 - A quest NPC that stays quest-bound and goes offline teleports to the edge of the visualiser and follows the
-  player; A-Life NPCs despawn instead. Pick on purpose, per encounter.
+  player. A-Life NPCs do not, and they are not always deleted either: the game has a despawn distance
+  (`MinALifeDespawnDistance` in `AIGlobals.cfg`) and an offline life (`OfflineUsingGameGraphMoveFactor` there). A
+  stalker a quest spawned and gave back with *Reset AI* was still in the save after the player had left, with a route to
+  walk (seen once, with mods that change A-Life installed). Which NPCs are deleted is not known. Pick on purpose, per
+  encounter.
 - Long-running nodes (Protect Placeholder, Reputation Locker, Restrict Save, Time Lock, Set Weather, Emission
   Schedule Pause, restrictors) persist until excluded: always wire their exclusion and set Exclude All Nodes in
   Container on End.

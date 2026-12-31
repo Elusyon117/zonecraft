@@ -30,7 +30,7 @@ something new. A mod without the sections (made before them) gets them when the 
 powershell -File <zonecraft>\tools\setup\new_mod.ps1 -Name ImmersiveFoo -Short ImmFoo -RepoName stalker2-immersive-foo -Description "..."
 ```
 Creates `<mods folder>\stalker2-immersive-foo` (the mods folder: `-Into`, else `mods_dir` in the machine settings,
-else next to the current mod, else the current folder; it is saved as `mods_dir`), writes the templates, `mod.json`
+else next to the current mod, else the current folder; it is saved as `mods_dir` when none is saved yet or the saved one is gone), writes the templates, `mod.json`
 and empty classifier lists, runs `GSCCreatePlainMod` and fixes the `.uplugin`, mirrors the plugin into the folder,
 makes the git repo and commits, and creates + pushes the public GitHub repo (`-Private`, `-NoGitHub`, `-NoKit` to
 change that). Then the tester restarts the editor and picks the mod in the toolbar selector once (creates the

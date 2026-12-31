@@ -7,7 +7,8 @@
 # -Name  = Zone Kit plugin name (PascalCase, no spaces; also the /<Name>/ content root and pak base name).
 # -Short = prefix for mod-only asset names (BP_<Short>Subsystem, ...), probes and log tags.
 # -Into  = the folder the mod folder is created in. Default: the machine settings' "mods_dir"; else, run from inside a
-#          mod, next to that mod; else the current folder. The folder used is saved as "mods_dir".
+#          mod, next to that mod; else the current folder. The folder used is saved as "mods_dir" when none is saved
+#          yet or the saved one is gone.
 param(
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][string]$Short,
@@ -82,9 +83,12 @@ try {
     # 4. Remember where mods live
     $settings = Read-Json $MachineSettings
     if (-not $settings) { $settings = [pscustomobject]@{} }
-    $settings | Add-Member -Force -NotePropertyName mods_dir -NotePropertyValue ($Into -replace '\\', '/')
-    New-Item -ItemType Directory -Force (Split-Path $MachineSettings) | Out-Null
-    [IO.File]::WriteAllText($MachineSettings, ($settings | ConvertTo-Json), $utf8)
+    if (-not $settings.mods_dir -or -not (Test-Path $settings.mods_dir)) {
+        $settings | Add-Member -Force -NotePropertyName mods_dir -NotePropertyValue ($Into -replace '\\', '/')
+        New-Item -ItemType Directory -Force (Split-Path $MachineSettings) | Out-Null
+        [IO.File]::WriteAllText($MachineSettings, ($settings | ConvertTo-Json), $utf8)
+        Write-Host "New mods go to $Into from now on (mods_dir in $MachineSettings)"
+    }
 
     $ok = $true
     Write-Host "Created $dest"
