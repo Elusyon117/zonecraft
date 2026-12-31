@@ -216,8 +216,12 @@ class Lint(unittest.TestCase):
         a["then_0"].links.append(b["execute"])        # one-sided
         n.call(N.KML, "Ease", None)                    # internal-only
         n.lib_pure(N.KSL, "GetAllActorsOfClass")       # impure without exec
-        _, errors, _ = V.lint("\n".join(g.text()))
+        n.lib_pure(N.KSL.replace("KismetSystemLibrary", "GameplayStatics"), "GetCurrentLevelName")
+        n.lib_pure(N.KSL.replace("KismetSystemLibrary", "GameplayStatics"), "GetPlayerPawn")  # not known to the check: a note
+        _, errors, notes = V.lint("\n".join(g.text()))
         text = " | ".join(errors)
+        self.assertIn("GetCurrentLevelName is impure", text)
+        self.assertTrue(any("GetPlayerPawn" in x for x in notes))
         self.assertIn("one-sided", text)
         self.assertIn("BlueprintInternalUseOnly", text)
         self.assertIn("pruned", text)

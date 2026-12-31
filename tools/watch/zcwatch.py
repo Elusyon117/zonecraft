@@ -35,6 +35,7 @@ except Exception:  # pragma: no cover
 import release_candidate as RC  # noqa: E402
 
 TAIL = 256 * 1024          # bytes read from a log seen for the first time
+HEAD = 128                 # first bytes of a packaging log: its start time, so another run's log looks different
 ACTIVE_S = 25              # a packaging log written within this many seconds counts as running
 MAX_EVENTS = 40
 
@@ -52,7 +53,12 @@ PROGRESS = re.compile(r"Cooked packages (\d+) Packages Remain (\d+) Total (\d+)"
 EXIT = re.compile(r"(?:AutomationTool exiting with ExitCode=|ExitCode=|exit code[: ]+)(-?\d+)", re.I)
 DONE_OK = re.compile(r"BUILD SUCCESSFUL|Cook and install done|Installed .*PakTest", re.I)
 DONE_BAD = re.compile(r"BUILD FAILED|AutomationException|cook failed", re.I)
-ERROR = re.compile(r"\bError:|\bERROR\b|: error ", re.I)
+ERROR = re.compile(r"\bError:|\bERROR\b|: error |AutomationException|Failed to find command", re.I)
+RUN = re.compile(r"Parsing command line:(.*)", re.I)  # every AutomationTool run begins with this
+RUN_HEAD = re.compile(r"(Log started at|Starting AutomationTool)")  # the lines above it
+# Runs that package nothing: the editor's own SDK check at each start (it fails, the kit has no such command) and
+# the creation of a new mod. They write to the same Log.txt.
+NOT_PACKAGING = re.compile(r"\bTurnkey\b|GSCCreatePlainMod", re.I)
 MODNAME = re.compile(r"-ModName=(\w+)|-Mod=(\w+)|-Plugin=.*?(\w+)\.uplugin", re.I)
 
 LOG_RULES = [  # (regex, kind, level)
@@ -85,13 +91,21 @@ def default_state():
     return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "zonecraft", "watch", "state.json")
 
 
-def read_new(path, offsets):
-    """New lines of a log since the last read (a shrunk or replaced file is read again from its tail)."""
+def read_new(path, offsets, heads=None):
+    """New lines of a log since the last read (a shrunk file is read again from its tail). With `heads` (the first bytes
+    of each log, kept between polls) a log that was replaced is noticed even when the new one is already longer, and
+    read from its start."""
     try:
         size = os.path.getsize(path)
     except OSError:
         return []
     start = offsets.get(path)
+    if heads is not None and size:
+        with open(path, "rb") as f:
+            head = f.read(HEAD).decode("latin-1")
+        if start is not None and (start > size or not head.startswith(heads.get(path, ""))):
+            start = 0
+        heads[path] = head
     if start is None or start > size:
         start = max(0, size - TAIL)
     if size == start:
@@ -117,7 +131,8 @@ def processes():
     if os.name != "nt":
         return set()
     try:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
+                             timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
     return {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line.startswith('"')}
@@ -138,6 +153,24 @@ def package_logs(kit, mod_name):
     if temp and mod_name:
         cands.append(os.path.join(temp, f"{mod_name}_cook.log"))
     return [p for p in cands if os.path.exists(p)]
+
+
+def packaging_lines(lines, st, log):
+    """The lines that belong to packaging runs. What the log's current run is stays in st, for the next poll: the two
+    lines above the command line are held back until it shows what the run is."""
+    out = []
+    skip, held = st.setdefault("notPackaging", {}), st.setdefault("held", {})
+    for line in lines:
+        if RUN_HEAD.match(line):
+            held.setdefault(log, []).append(line)
+            continue
+        m = RUN.search(line)
+        above = held.pop(log, [])
+        if m or above:
+            skip[log] = bool(m and NOT_PACKAGING.search(m.group(1)))
+        if not skip.get(log):
+            out += above + [line]
+    return out
 
 
 def update_package(pkg, lines, log, mtime_ms, cook_running, t):
@@ -280,10 +313,11 @@ def poll(mod_root, kit, game, state_path, t=None):
     logs = package_logs(kit, mod_name)
     if logs:
         log = max(logs, key=os.path.getmtime)
-        lines = read_new(log, st["offsets"])
-        for other in logs:  # keep the others' offsets current so an old run is not replayed later
+        heads = st.setdefault("heads", {})
+        lines = packaging_lines(read_new(log, st["offsets"], heads), st, log)
+        for other in logs:  # keep the others current too: an old run is not replayed later, a new one is known
             if other != log:
-                read_new(other, st["offsets"])
+                packaging_lines(read_new(other, st["offsets"], heads), st, other)
         update_package(st["package"], lines, log, int(os.path.getmtime(log) * 1000), running(procs, "cook"), t)
     out["package"] = {k: v for k, v in st["package"].items() if k != "lines"}
 

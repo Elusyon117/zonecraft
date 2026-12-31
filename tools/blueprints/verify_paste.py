@@ -33,7 +33,10 @@ INTERNAL_ONLY = {"Ease", "VEase", "REase", "TEase", "Array_Get", "Array_Set", "A
 # pruned at compile time and read 0.
 IMPURE_STATIC = {"GetScalarParameterValue", "GetVectorParameterValue", "SetScalarParameterValue",
                  "SetVectorParameterValue", "Delay", "GetAllActorsOfClass", "GetAllWidgetsOfClass",
-                 "LoadAsset_Blocking", "LoadClassAsset_Blocking"}
+                 "LoadAsset_Blocking", "LoadClassAsset_Blocking", "GetCurrentLevelName"}
+# Libraries whose functions are pure almost without exception: no note for a call without exec pins.
+PURE_LIBRARIES = ("KismetMathLibrary", "KismetStringLibrary", "KismetTextLibrary", "KismetNodeHelperLibrary",
+                  "BlueprintGameplayTagLibrary", "KismetInputLibrary")
 
 
 class Block:
@@ -124,7 +127,7 @@ def nodes_of_paste(text):
 # ---- lint ------------------------------------------------------------------------------------------------------
 def lint(text):
     nodes = nodes_of_paste(text)
-    errors, notes = [], []
+    errors, notes, unsure = [], [], set()
     names = Counter(b.name for b in nodes)
     errors += [f"node name used {c}x: {n}" for n, c in names.items() if c > 1]
     pin_of = {}
@@ -157,9 +160,17 @@ def lint(text):
             has_exec = any(l.find('PinType.PinCategory="exec"') >= 0 for _, _, _, l in pins(b))
             if mem in IMPURE_STATIC and not has_exec:
                 errors.append(f"{b.name}: {mem} is impure; without exec pins it is pruned at compile and reads 0")
+            elif not has_exec and mem:
+                text = " ".join(b.lines)
+                if "Library" in text or "GameplayStatics" in text:
+                    if not any(lib in text for lib in PURE_LIBRARIES):
+                        unsure.add(mem)
     for b in nodes:
         if short(b.klass) != "EdGraphNode_Comment" and not any(PIN.search(l) for l in b.lines):
             notes.append(f"{b.name} ({short(b.klass)}) has no pins")
+    if unsure:
+        notes.append(f"pasted without exec pins, right only if these are pure: {', '.join(sorted(unsure))} (an impure one "
+                     "is pruned at compile and reads 0; watch the compiler's output)")
     return nodes, errors, notes
 
 

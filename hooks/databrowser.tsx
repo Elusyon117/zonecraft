@@ -237,7 +237,7 @@ export function registerData(on: On) {
         : (
           <Box flexDirection="row" gap={1}>
             <Text color={st.stale ? RUST : 'success'}>{st.stale ? '!' : '✓'}</Text>
-            <Text dimColor>{`Index built ${age(st.builtMs, now)} · ${(st.entries ?? 0).toLocaleString('en-US')} entries${st.stale ? ' · the Zone Kit changed since' : ''}`}</Text>
+            <Text dimColor>{`Index built ${age(st.builtMs, now)} · ${(st.entries ?? 0).toLocaleString('en-US')} entries${st.stale ? ' · the Zone Kit or zonecraft changed since' : ''}`}</Text>
           </Box>
         )
     const indexRow = (

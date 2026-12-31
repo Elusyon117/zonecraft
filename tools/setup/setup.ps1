@@ -1,11 +1,12 @@
 # Do the automatable part of setting up a PC for zonecraft (Claude runs this; see knowledge/setup.md).
-# Usage:  powershell -ExecutionPolicy Bypass -File <zonecraft>\tools\setup\setup.ps1 [-Install] [-EnableRemotePython]
+# Usage:  powershell -ExecutionPolicy Bypass -File <zonecraft>\tools\setup\setup.ps1 [-Install] [-EnableRemotePython] [-Kit <folder>]
 #   (no switches)        find the Zone Kit and the game, read the GitHub login, save them in the machine settings, report
+#   -Kit <folder>        where the Zone Kit is, when it is not found by itself (the folder with CreatePlainMod.bat)
 #   -Install             also install missing Git / GitHub CLI with winget (ask the user first)
 #   -EnableRemotePython  also turn on the editor's Python remote execution (Zone Kit editor must be closed)
 # Everything per-user goes to the machine settings (%LOCALAPPDATA%\zonecraft\settings.json), never into
 # a repo. Idempotent: safe to run again. Ends with check_setup.ps1.
-param([switch]$Install, [switch]$EnableRemotePython)
+param([switch]$Install, [switch]$EnableRemotePython, [Alias("Kit")][string]$KitFolder)
 . "$PSScriptRoot\..\common.ps1"
 $ErrorActionPreference = "Continue"
 $settings = [ordered]@{}
@@ -18,14 +19,18 @@ function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User") }
 
 # 1. Zone Kit: already known and valid, else the Epic launcher's install manifests
-if ($Cfg.kit -and (Test-Path "$Kit\CreatePlainMod.bat")) { $settings.kit = $Cfg.kit; Write-Host "Zone Kit: $Kit" }
+if ($KitFolder) {
+    if (-not (Test-Path "$KitFolder\CreatePlainMod.bat")) { throw "No Zone Kit in ${KitFolder}: CreatePlainMod.bat is not there" }
+    $settings.kit = ((Resolve-Path $KitFolder).Path.TrimEnd('\') -replace '\\', '/'); Write-Host "Zone Kit: $KitFolder"
+}
+elseif ($Cfg.kit -and (Test-Path "$Kit\CreatePlainMod.bat")) { $settings.kit = $Cfg.kit; Write-Host "Zone Kit: $Kit" }
 else {
     $found = Get-ChildItem "$env:ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item" -ErrorAction SilentlyContinue |
         ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } |
         Where-Object { $_.DisplayName -match "Zone Kit" -or (Test-Path "$($_.InstallLocation)\CreatePlainMod.bat") } |
         Select-Object -First 1
     if ($found) { $settings.kit = ($found.InstallLocation -replace '\\', '/'); Write-Host "Zone Kit found: $($found.InstallLocation)" }
-    else { Write-Host "Zone Kit NOT found. The user must install 'S.T.A.L.K.E.R. 2 Zone Kit' from the Epic Games Store." }
+    else { Write-Host "Zone Kit NOT found in the Epic launcher's list. Ask the user whether it is installed: if so, run this again with -Kit <its folder> (the one with CreatePlainMod.bat); if not, they install 'S.T.A.L.K.E.R. 2 Zone Kit' from the Epic Games Store." }
 }
 
 # 2. Game: already known and valid, else every Steam library

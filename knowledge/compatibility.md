@@ -1,7 +1,9 @@
 # Compatibility with other mods
 
 ## Principle
-Per asset (and per whole `.cfg` file), the last-mounted pak wins outright. Nothing merges. Every override is a
+Per asset (and per whole `.cfg` file), one pak wins outright: the one with the higher mount order (`_<N>_P`). At the same
+order the path inside `~mods` decides: in a `.pak` the name that sorts last wins, in a `.utoc` container the one that
+sorts first (seen in game and in its logs), so never rely on a tie. Nothing merges. Every override is a
 conflict with every other mod shipping that asset, and whichever loses loses *all* its edits to it. So:
 - Put logic in NewContent (`runtime-host.md`); override only data the mod cannot work without.
 - cfg: patch files only (`config-files.md`), never whole files.

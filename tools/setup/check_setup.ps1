@@ -3,6 +3,7 @@
 . "$PSScriptRoot\..\common.ps1"
 $ErrorActionPreference = "Continue"
 $fails = 0
+$waits = 0
 $setup = "run tools\setup\setup.ps1"
 function Check($ok, $what, $fix) {
     if ($ok) { Write-Host "  OK    $what" -ForegroundColor Green }
@@ -12,7 +13,7 @@ function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 
 Write-Host "`nPaths (machine settings: $MachineSettings):"
 Check ($Cfg.kit -and (Test-Path "$Kit\CreatePlainMod.bat")) "Zone Kit: $(if ($Cfg.kit) { $Kit } else { 'not set' })" `
-    "Install the S.T.A.L.K.E.R. 2 Zone Kit from the Epic Games Store, then $setup (finds it)."
+    "Install the S.T.A.L.K.E.R. 2 Zone Kit from the Epic Games Store, then $setup (finds it). Already installed: $setup -Kit <its folder>."
 if ($Cfg.kit) {
     Check (Test-Path "$Kit\Engine\Binaries\ThirdParty\Python3\Win64\python.exe") "Zone Kit's Python" "Verify the Zone Kit in the Epic Games launcher."
     Check (Test-Path $EditorCmd) "Zone Kit editor (command-line build)" "Verify the Zone Kit in the Epic Games launcher."
@@ -42,10 +43,16 @@ Write-Host "`nEditor (only checked if the Zone Kit editor is open):"
 if ($Cfg.kit -and (Get-Process Stalker2ModEditor* -ErrorAction SilentlyContinue)) {
     $py = "$Kit\Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
     $out = & $py "$Tools\editor\ue_exec.py" "print('zonecraft-ok')" --no-prelude 2>&1
-    Check ($out -match "zonecraft-ok") "Python remote execution in the editor" `
-        "Close the editor, $setup -EnableRemotePython, reopen it (or: Edit > Project Settings > Plugins > Python > Enable Remote Execution)."
+    if ("$out" -match "still starting or busy") {
+        $waits++
+        Write-Host "  WAIT  Python remote execution is enabled, but the editor does not answer: it may still be starting or busy." -ForegroundColor Yellow
+        Write-Host "        -> Run this again when its window is ready. Still no answer: restart the editor (it reads the setting at its start), then check that the firewall allows it."
+    }
+    else { Check ($out -match "zonecraft-ok") "Python remote execution in the editor" `
+        "Close the editor, $setup -EnableRemotePython, reopen it (or: Edit > Project Settings > Plugins > Python > Enable Remote Execution)." }
 } else { Write-Host "  SKIP  editor not running (open it and run this again to check remote Python)" }
 
 Write-Host ""
 if ($fails) { Write-Host "$fails thing(s) to fix. Fix them and run this again." -ForegroundColor Yellow; exit 1 }
+if ($waits) { Write-Host "Nothing to fix so far, but the editor did not answer. Run this again when it is ready." -ForegroundColor Yellow; exit 0 }
 Write-Host "All set." -ForegroundColor Green
