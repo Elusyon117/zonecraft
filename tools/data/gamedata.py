@@ -18,8 +18,8 @@ r"""Game data index: look up any .cfg prototype of the game (and the current mod
 
 The index lives per machine in %LOCALAPPDATA%\zonecraft\gamedata\index.sqlite (never in a repo). The current mod's
 own cfgs (kit plugin folder, else the repo mirror zonekit/<Mod>/) are read live on every query, so they never go
-stale. Rebuild after a Zone Kit update (status says so). Fields are resolved by following refkey/refurl; that merge
-is an approximation of the game's, good for reading values, not a substitute for testing.
+stale. Rebuild after a Zone Kit update, or when a new zonecraft reads more than before (status says so). Fields are
+resolved by the inheritance rules in cfg_parse.py: good for reading values, not a substitute for testing.
 """
 import argparse
 import json
@@ -189,6 +189,7 @@ CREATE INDEX entry_sid ON entry(sid COLLATE NOCASE);
 CREATE INDEX entry_refkey ON entry(refkey COLLATE NOCASE);
 CREATE INDEX entry_base ON entry(base);
 """
+READER = "2"  # raise when scan_top or entries_for change what they find: indexes built before then count as stale
 COLS = ("name", "sid", "file", "line", "end", "refurl", "refkey", "bpatch", "removenode", "src", "base", "is_patch")
 
 
@@ -211,7 +212,7 @@ def build(kit, db_path, quiet=False):
     exe = kit_exe(kit)
     meta = {"kit": kit, "built": str(int(time.time())), "kit_exe_mtime": str(int(os.path.getmtime(exe)))
             if os.path.exists(exe) else "", "entries": str(len(entries)), "files": str(len({e["file"] for e in entries})),
-            "texts_note": note}
+            "texts_note": note, "reader": READER}
     con.executemany("INSERT INTO meta VALUES (?, ?)", meta.items())
     con.commit()
     con.close()
@@ -255,6 +256,8 @@ class Index:
         return rows
 
     def stale(self):
+        if self.meta.get("reader") != READER:
+            return True
         exe = kit_exe(self.kit)
         if os.path.exists(exe) and self.meta.get("kit_exe_mtime"):
             return int(os.path.getmtime(exe)) > int(self.meta["kit_exe_mtime"])
@@ -272,14 +275,48 @@ class Index:
         root = C.parse(text, row["line"])
         if root.items and root.items[0][1] is C.REMOVED:
             return C.REMOVED
-        return root.items[0][1] if root.items else None
+        node = root.items[0][1] if root.items else None
+        return node if node is None or row["is_patch"] else C.numbered(node)
+
+    def _nth(self, file, key, row):
+        """refkey=[n]: the n-th struct of a file, whatever it is called. None when that is the struct itself."""
+        if not C.INDEX.match(key) or "*" in key:
+            return None
+        mine = [e for e in self.mod_entries if e["file"].lower() == file.lower() and not e["removenode"]]
+        rows = mine or self._rows("file = ? COLLATE NOCASE AND removenode = 0 ORDER BY line", (file,))
+        hit = C.nth(sorted(rows, key=lambda r: r["line"]), key)
+        return None if hit is None or (hit["file"], hit["line"]) == (row["file"], row["line"]) else hit
+
+    def _game_table(self, target, row):
+        """The game's file a mod's own data means with a table it does not ship itself: `../EffectPrototypes.cfg` in
+        ModGameData/<Mod>/EffectPrototypes/ is GameData/EffectPrototypes.cfg. None when there is no single one."""
+        if row["src"] != "mod" or target and any(e["file"].lower() == target.lower() for e in self.mod_entries):
+            return None
+        name = os.path.basename(target or row["base"])
+        files = [r["file"] for r in self.con.execute(
+            "SELECT DISTINCT file FROM entry WHERE src = 'game' AND (file = ? COLLATE NOCASE OR file LIKE ? ESCAPE '\\')",
+            (name, "%/" + name.replace("_", "\\_")))]
+        top = [f for f in files if f.lower() == f"gamelite/gamedata/{name}".lower()]
+        return (top or files)[0] if len(top or files) == 1 else None
 
     def parent_row(self, row):
         key = row.get("refkey")
         if not key:
             return None
+        target = None
         if row.get("refurl"):
-            target = os.path.normpath(os.path.join(os.path.dirname(row["file"]), row["refurl"])).replace("\\", "/")
+            url = row["refurl"].replace("\\", "/")
+            if url.lower().startswith("@basegame/"):
+                target = "GameLite/GameData/" + url[len("@basegame/"):]
+            else:
+                target = os.path.normpath(os.path.join(os.path.dirname(row["file"]), url)).replace("\\", "/")
+        for file in (target or row["file"], row["base"]):
+            hit = self._nth(file, key, row)
+            if hit:
+                return hit
+        if C.INDEX.match(key):  # a number means a place in one file: never look for it in another table
+            return self._nth(self._game_table(target, row) or "", key, row)
+        if target:
             mine = [e for e in self.mod_entries if e["name"] == key and not e["is_patch"]
                     and target.lower() in (e["file"].lower(), e["base"].lower())]
             if mine:
@@ -299,11 +336,36 @@ class Index:
         cands = self._rows("name = ? AND file = ? AND is_patch = 0 AND line <> ?", (key, row["file"], row["line"]))
         if not cands:
             cands = self._rows("name = ? AND base = ? AND is_patch = 0", (key, row["base"]))
-        if not cands:
-            cands = self._rows("name = ? AND is_patch = 0", (key,))
-            if len(cands) > 1:
-                cands = [c for c in cands if c["src"] == row["src"]] or cands
+        if not cands and key.startswith("["):  # {refkey=[Homak]} is Homak
+            return self.parent_row(dict(row, refkey=key.strip("[]")))
+        if not cands:  # the same table elsewhere (a DLC's or a mod's copy); another table's struct is no parent
+            table = os.path.basename(row["base"]).lower()
+            cands = [c for c in self._rows("name = ? AND is_patch = 0", (key,))
+                     if os.path.basename(c["base"]).lower() == table]
+            cands = [c for c in cands if c["src"] == row["src"]] or cands
         return cands[0] if cands else None
+
+    def _nested(self, out, own, row, depth):
+        """Nested structs with their own refkey (`BoneDamageMap : struct.begin {refurl=../ref/refs.cfg; refkey=X}`):
+        fill what neither the record nor its parent has there."""
+        near = [v for _, v in own.items if isinstance(v, C.Node)]
+        for k, v in own.items:
+            if not isinstance(v, C.Node):
+                continue
+            key, url = v.attrs.get("refkey"), v.attrs.get("refurl")
+            src = None
+            if isinstance(key, str) and depth < 25:
+                hit = None if url else (C.nth(near, key) or next((n for n in near if n.name == key), None))
+                if hit is not None and hit is not v:
+                    src = out.get(hit.name)
+                else:
+                    r = self.parent_row(dict(row, refkey=key, refurl=url, line=-1))
+                    src = self.resolve(r, depth + 1)[0] if r else None
+            here = out.get(k)
+            if isinstance(src, C.Node) and isinstance(here, C.Node):
+                out.set(k, C.inherit(here, C.without(C.passed_on(src), v)))
+            if isinstance(out.get(k), C.Node):
+                self._nested(out.get(k), v, row, depth)
 
     def resolve(self, row, depth=0):
         """(resolved node, chain of rows from row up to the root parent)."""
@@ -312,9 +374,12 @@ class Index:
             return own, [row]
         parent = self.parent_row(row)
         if parent is None or (parent["file"], parent["line"]) == (row["file"], row["line"]):
-            return own.copy(), [row]
-        pnode, chain = self.resolve(parent, depth + 1)
-        return C.inherit(own, pnode if isinstance(pnode, C.Node) else None), [row] + chain
+            out, chain = own.copy(), []
+        else:
+            pnode, chain = self.resolve(parent, depth + 1)
+            out = C.inherit(own, C.passed_on(pnode) if isinstance(pnode, C.Node) else None)
+        self._nested(out, own, row, depth)
+        return out, [row] + chain
 
     def patches_to(self, row):
         """Patch entries (the mod's, and vanilla bpatch ones) aimed at the same struct."""
@@ -477,7 +542,7 @@ def cmd_status(ix, a):
     print(f"kit {m.get('kit')}\nbuilt {built}: {m.get('entries')} prototypes, {m.get('files')} files, texts: "
           f"{m.get('texts_note')}")
     print(f"mod {ix.mod or '(none)'}: {len(ix.mod_entries)} entries read live from {ix.mod_content or '-'}")
-    print("STALE: the Zone Kit was updated after the index was built; run `gamedata.py build`." if ix.stale()
+    print("STALE: the Zone Kit or zonecraft was updated after the index was built; run `gamedata.py build`." if ix.stale()
           else "up to date with the kit")
 
 
@@ -762,7 +827,7 @@ def main(argv=None):
         return
     ix = Index(a.db, kit or None, a.mod or name, a.mod_content or content)
     if ix.stale() and a.cmd != "status":
-        print("# NOTE: the Zone Kit changed since this index was built; rebuild with `gamedata.py build`.")
+        print("# NOTE: the Zone Kit or zonecraft changed since this index was built; rebuild with `gamedata.py build`.")
     {"find": cmd_find, "search": cmd_search, "kids": cmd_kids, "patch": cmd_patch, "status": cmd_status}[a.cmd](ix, a)
 
 

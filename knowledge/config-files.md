@@ -28,8 +28,10 @@ Run it with any Python 3 (`py -I <zonecraft>\tools\data\gamedata.py ...`) from i
   and test it like any other cfg patch.
 The current mod's cfgs (kit plugin folder, else the `zonekit/<Mod>/` mirror) are read live, never cached. Use the
 index for every SID you put in a cfg, quest node or Blueprint: a wrong SID costs a cook and a test run, and it is what
-the Broken Game Data validator keeps catching (`quests.md`). The resolved fields follow inheritance the way the files
-read; the game's own merge can differ in corners, so confirm surprising values in game.
+the Broken Game Data validator keeps catching (`quests.md`). The resolved fields follow the inheritance rules
+measured against the tables compiled into the game (listed at the top of `tools/data/cfg_parse.py`). Two that surprise:
+`refkey=[3]` is the fourth struct of the file, even when another one is named `[3]`; a value marked `{bskipref}` is not
+passed on to children.
 
 ## Rules
 - **Never ship a whole-file override** of a game `.cfg`. It silently replaces every other mod's edits to the same
@@ -101,8 +103,11 @@ rules above; check which applies to your files.
   `refurl=@BaseGame/<path from GameData>` inherited correctly (checked in PIE and in a released NPC mod's files; retail
   weapons using it were not checked separately). Restart the editor after changing it.
 
-**Per-field last-wins.** Two mods bpatching the same field of the same prototype: the later-loaded wins that field
-only; different fields in the same file coexist (e.g. grEdit recoil + OXA reload arrays).
+**Per-field last-wins.** Two mods bpatching the same field of the same prototype: the cfg that is read later wins that
+field only. Files in one prototype folder are read by their own name, without case, whatever the paks are called (seen
+in game); how files in a subfolder are ordered against files beside it is not settled, so put a patch in the same folder
+as the definition it patches, with a later name. Different fields in the same file coexist (e.g. grEdit recoil + OXA
+reload arrays).
 
 **References.** A patch may reference nodes of the cfg it patches without `refurl`. A `refurl` to a `.cfg` that does
 not exist inside a prototype folder is redirected to the `.cfg.bin` and the node is looked up there.

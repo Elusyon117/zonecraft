@@ -13,17 +13,29 @@ parse(text)        -> Node (a root holding the file's top-level structs)
 scan_top(lines)    -> one light pass that yields the top-level structs only (for the index)
 apply_patch(b, p)  -> b with patch p applied, following GSC's rules: a struct without {bpatch} replaces the node,
                       {bpatch} merges child by child, `X : removenode` deletes X.
-inherit(child, parent) -> child's fields over its refkey parent's (an approximation of the game's own merge: nested
-                      structs merge key by key unless the child struct has {bskipref}).
+numbered(node)     -> node with its list entries numbered the way the game does it (see below), at every depth.
+inherit(child, parent) -> child's fields over its refkey parent's, nested structs key by key.
+passed_on(node)    -> what a child gets of node: everything but the parts marked {bskipref}.
+
+The rules behind the last three were measured against the tables compiled into the game (2.1.5: 59,504 records of 118
+tables, 2 differ):
+- `refkey=[n]` is the n-th top-level struct of the file, counted from 0, even when another one is *named* [n].
+- A list entry that is a struct gets its position among ALL entries of its list as number, whatever is written ([*], a
+  repeated [0], gaps). A plain value keeps the written number; [*] takes the position.
+- {bskipref} on a value or struct: children do not get it. The struct itself still inherits there.
+- A struct written twice in one record: the second is laid over the first.
+- A nested struct can have its own refkey/refurl. It fills only what neither the record nor its parent has there.
 dump(node)         -> cfg text again (indent 3 spaces, as GSC's examples).
 """
 import re
 
-BEGIN = re.compile(r"^\s*(?P<key>[^:=/{}]+?)\s*:\s*struct\.begin\b\s*(?:\{(?P<attrs>[^}]*)\})?", re.I)
+BEGIN = re.compile(r"^\s*(?P<key>[^:={}]+?)\s*:\s*struct\.begin\b\s*(?:\{(?P<attrs>[^}]*)\})?", re.I)
 END = re.compile(r"^\s*struct\.end\b", re.I)
-REMOVE = re.compile(r"^\s*(?P<key>[^:=/{}]+?)\s*:\s*removenode\b", re.I)
+REMOVE = re.compile(r"^\s*(?P<key>[^:={}]+?)\s*:\s*removenode\b", re.I)
 FIELD = re.compile(r"^\s*(?P<key>[^=]+?)\s*=\s*(?P<val>.*?)\s*$")
 COMMENT = re.compile(r"(^|\s)//.*$")
+INDEX = re.compile(r"^\[(\d+|\*)\]$")  # a list entry's key
+SKIPREF = re.compile(r"\s*\{\s*bskipref\s*\}\s*$", re.I)  # on a value: `[0] = empty {bskipref}`
 REMOVED = object()  # value of a `X : removenode` item
 
 
@@ -171,8 +183,53 @@ def apply_patch(base, patch):
     return out
 
 
+def numbered(node):
+    out = Node(node.name, node.attrs, node.line)
+    out.end = node.end
+    for i, (k, v) in enumerate(node.items):
+        if INDEX.match(k) and v is not REMOVED and (isinstance(v, Node) or k == "[*]"):
+            k = f"[{i}]"
+        if isinstance(v, Node):
+            v = numbered(v)
+            v.name = k
+            old = out.get(k)
+            if isinstance(old, Node):
+                v = inherit(v, old)
+        out.set(k, v)
+    return out
+
+
+def passed_on(node):
+    out = Node(node.name, node.attrs, node.line)
+    out.end = node.end
+    for k, v in node.items:
+        if isinstance(v, Node):
+            if "bskipref" not in v.attrs:
+                out.items.append([k, passed_on(v)])
+        elif v is not REMOVED and not SKIPREF.search(v):
+            out.items.append([k, v])
+    return out
+
+
+def without(node, own):
+    """node without the entries that `own` deletes with `X : removenode`, at every depth."""
+    out = node.copy()
+    for k, v in own.items:
+        if v is REMOVED:
+            out.delete(k)
+        elif isinstance(v, Node) and isinstance(out.get(k), Node):
+            out.set(k, without(out.get(k), v))
+    return out
+
+
+def nth(structs, key):
+    """The struct a refkey like [3] points at in a list of structs, or None (also for [*] and names)."""
+    m = INDEX.match(key or "")
+    return structs[int(m.group(1))] if m and m.group(1) != "*" and int(m.group(1)) < len(structs) else None
+
+
 def inherit(child, parent):
-    if parent is None or "bskipref" in child.attrs:
+    if parent is None:
         return child.copy()
     out = parent.copy()
     out.name, out.attrs, out.line, out.end = child.name, dict(child.attrs), child.line, child.end

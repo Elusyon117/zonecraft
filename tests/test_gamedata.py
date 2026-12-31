@@ -38,6 +38,70 @@ BigBread : struct.begin {refkey=Bread}
    Weight = 2.0
 struct.end
 """,
+    # the base struct has a name and there is a [0] in another table; markers, numbering and nested references
+    "Stalker2/Content/GameLite/GameData/NPCPrototypes.cfg": """
+empty : struct.begin
+   SID = empty
+   Money = 5
+   Skills : struct.begin
+      [0] = none {bskipref}
+   struct.end
+   Upgrades : struct.begin
+      [0] : struct.begin {bskipref}
+         Enabled = false
+      struct.end
+   struct.end
+   Zones : struct.begin
+      [0] : struct.begin
+         Bone = head
+         Coef = 2
+      struct.end
+   struct.end
+struct.end
+[7] : struct.begin {refkey=[0]}
+   SID = Second
+   Money = 6
+struct.end
+Sidor/1 : struct.begin {refkey=[0]}
+   SID = Sidor/1
+   Upgrades : struct.begin
+      [0] : struct.begin
+         Name = a
+      struct.end
+      [16] : struct.begin
+         Name = b
+      struct.end
+      [*] : struct.begin {refkey=[0]}
+         Extra = c
+      struct.end
+   struct.end
+   Zones : struct.begin {refurl=ref/refs.cfg; refkey=DogZones}
+   struct.end
+struct.end
+FromNumber : struct.begin {refkey=[1]}
+   SID = FromNumber
+struct.end
+NoTail : struct.begin {refkey=[0]}
+   SID = NoTail
+   Zones : struct.begin {refurl=ref/refs.cfg; refkey=DogZones}
+      [0] : removenode
+   struct.end
+struct.end
+Bracketed : struct.begin {refkey=[FromNumber]}
+   SID = Bracketed
+struct.end
+""",
+    "Stalker2/Content/GameLite/GameData/ref/refs.cfg": """
+DogZones : struct.begin
+   [*] : struct.begin
+      Bone = tail
+      Capsule = t1
+   struct.end
+   [*] : struct.begin
+      Bone = leg
+   struct.end
+struct.end
+""",
     "Stalker2/Content/GameLite/GameData/WeaponData/WeaponGeneralSetupPrototypes.cfg": """
 // a comment line
 GunAK74_ST : struct.begin
@@ -90,6 +154,9 @@ struct.end
 MyBread : struct.begin {refurl=../../../GameData/ItemPrototypes/ConsumablePrototypes.cfg; refkey=Bread}
    SID = MyBread
    Cost = 99
+struct.end
+NumberBread : struct.begin {refurl=../ItemPrototypes.cfg; refkey=[0]}
+   SID = NumberBread
 struct.end
 """,
 }
@@ -181,6 +248,27 @@ class TestIndex(Fixture):
         self.assertEqual([c["name"] for c in chain], ["BigBread", "Bread", "[0]"])
         self.assertEqual((node.get("Weight"), node.get("Cost"), node.get("Icon")), ("2.0", "25", "None"))
         self.assertEqual(node.get("Effects").get("[1]"), "Calm")
+
+    def test_inheritance_as_the_game_does_it(self):
+        ix = self.ix()
+
+        def get(key):
+            node, chain = ix.resolve(G.pick(ix.lookup(key), key))
+            return node, [c["name"] for c in chain[1:]]
+        npc, chain = get("Sidor/1")
+        self.assertEqual(chain, ["empty"])  # [0] = the first struct of this file, not ItemPrototypes' [0]
+        self.assertIsNone(npc.get("Weight"))
+        self.assertEqual(npc.get("Money"), "5")
+        self.assertEqual(npc.get("Skills").items, [])  # {bskipref}: not passed on
+        ups = npc.get("Upgrades")
+        self.assertEqual([(k, v.get("Name"), v.get("Enabled")) for k, v in ups.items],
+                         [("[0]", "a", None), ("[1]", "b", None), ("[2]", "a", None)])
+        self.assertEqual(ups.get("[2]").get("Extra"), "c")
+        zones = npc.get("Zones")  # the parent's values first, the reference fills the rest
+        self.assertEqual((zones.get("[0]").get("Bone"), zones.get("[0]").get("Capsule"), zones.get("[1]").get("Bone")),
+                         ("head", "t1", "leg"))
+        self.assertEqual((get("FromNumber")[0].get("Money"), get("FromNumber")[1][0]), ("6", "[7]"))
+        self.assertEqual(get("Bracketed")[1][0], "FromNumber")
 
     def test_mod_new_item_inherits_from_game(self):
         ix = self.ix()
@@ -289,6 +377,23 @@ class TestIndex(Fixture):
         with contextlib.redirect_stdout(out):
             G.main(["--db", os.path.join(self.tmp, "none.sqlite"), "--json", "status"])
         self.assertFalse(json.loads(out.getvalue())["exists"])
+
+    def test_a_mods_number_means_the_games_table(self):
+        ix = self.ix()
+        node, chain = ix.resolve(ix.lookup("NumberBread")[0])
+        self.assertEqual((node.get("Cost"), chain[1]["file"]), ("10", "GameLite/GameData/ItemPrototypes.cfg"))
+
+    def test_a_removed_entry_stays_removed(self):
+        ix = self.ix()
+        zones = ix.resolve(ix.lookup("NoTail")[0])[0].get("Zones")
+        self.assertIsNone(zones.get("[0]"))
+        self.assertEqual(zones.get("[1]").get("Bone"), "leg")
+
+    def test_index_of_an_older_reader_is_stale(self):
+        ix = self.ix()
+        self.assertFalse(ix.stale())
+        ix.meta.pop("reader")  # built before zonecraft noted it
+        self.assertTrue(ix.stale())
 
     def test_status_and_missing(self):
         self.assertIn("up to date", self.run_cli("status"))

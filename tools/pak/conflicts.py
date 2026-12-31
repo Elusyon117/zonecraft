@@ -5,14 +5,17 @@ of paks you are putting together as a collection.
     py -I conflicts.py scan --listing FILE.json ...      (test: containers' file lists from a JSON file, no kit needed)
 
 How it decides (knowledge/compatibility.md, config-files.md):
-- **Assets**: per package the last-mounted pak wins outright, nothing merges. Two mods shipping the same package
-  conflict; the winner is the higher mount order (`_P` 103, `_<N>_P` 3 + 100 * (N + 1), kit names 3), then the file
-  name (later in name order mounts later). Same sha1 in both = the same file, harmless.
-- **Whole cfg files** (a `.cfg` that is not a patch, under GameLite/GameData): the last one replaces the whole file.
+- **Assets**: one mod's copy of a package wins outright, nothing merges. The higher mount order wins (`_P` 103, `_<N>_P`
+  3 + 100 * (N + 1), kit names 3). At the same order the path inside ~mods decides, without case, folders included
+  (seen in the game's logs and in game): in a `.pak` the name that sorts last wins, in a `.utoc` container the one that
+  sorts first. Same hash in both = the same file, harmless.
+- **The same cfg path in two mods** (GameData, DLCGameData, ModGameData): one copy replaces the other whole, as above.
 - **Cfg patches** (`X.cfg_patch_<Mod>`, any `.cfg` in a `<X>Prototypes/` folder): mods patching the same file
-  coexist unless they touch the same field. The patches are extracted and compared field by field: a struct without
-  {bpatch} replaces its whole node, so it overlaps every field under it. The later-loaded mod wins that field.
-New content (ModGameData, /<Mod>/ packages) never conflicts.
+  coexist unless they touch the same field. Every pair of patch files is compared field by field: a struct without
+  {bpatch} replaces its whole node, so it overlaps every field under it. The game reads patches in the order of the
+  cfg's own path, without case, whatever the paks are called: the later one wins the field. How files in different
+  folders of one table are ordered is only partly known; where the two possible orders disagree the verdict is `tie`.
+New content (/<Mod>/ packages, a mod's own ModGameData folder) does not conflict.
 
 Containers are listed with the kit's `UnrealPak.exe <file> -List`; the lists are cached by size and date in
 %LOCALAPPDATA%\zonecraft\conflicts\lists.json, so a second scan is quick. Prints one JSON object with --json:
@@ -35,6 +38,7 @@ import cfg_parse  # noqa: E402
 
 CONTAINERS = (".pak", ".utoc")
 GAMEDATA = "gamelite/gamedata/"
+OTHER_DATA = ("gamelite/dlcgamedata/", "gamelite/modgamedata/")  # their targets keep the folder name in front
 # Assets many mods override; a conflict on one of these is worth a closer look even when one side wins.
 HOT = ("animbp_player", "bp_stalker2character", "imc_exploration", "da_inputelementsmodels", "w_gamehud",
        "corevariables.cfg")
@@ -62,17 +66,25 @@ def mod_name_of(stem_):
 
 # ---------------------------------------------------------------- listing containers
 
-LIST_LINE = re.compile(r'"(?P<path>[^"]+)"(?:.*?size:\s*(?P<size>\d+))?(?:.*?sha1:\s*(?P<sha>[0-9A-Fa-f]+))?')
+LIST_LINE = re.compile(r'"(?P<path>[^"]+)"(?:.*?size:\s*(?P<size>\d+))?(?:.*?(?:sha1|hash):\s*(?P<sha>[0-9A-Fa-f]+))?')
+MOUNT = re.compile(r'with mount point "([^"]*)"')
+LISTS = "v2"  # raise when parse_listing changes: old cached lists are then read again
 
 
 def parse_listing(text):
-    """UnrealPak -List output -> {path: sha1 or ''} (paths relative to the mount point, forward slashes)."""
-    out = {}
+    """UnrealPak -List output -> {path: sha1 or ''} (paths from the game's folder on, forward slashes). A .pak is listed
+    relative to its mount point, which the "Listing ..." line names; a .utoc with whole paths."""
+    out, mount = {}, ""
     for line in text.splitlines():
+        m = MOUNT.search(line)
+        if m:
+            mount = m.group(1).replace("\\", "/").rstrip("/") + "/"
+            continue
         m = LIST_LINE.search(line)
         if not m:
             continue
         p = m.group("path").replace("\\", "/").lstrip("/")
+        p = re.sub(r"^(\.\./)+", "", p if p.startswith("../") else mount + p).lstrip("/")
         if "." not in os.path.basename(p):
             continue
         out[p] = (m.group("sha") or "").upper()
@@ -106,7 +118,7 @@ class Lister:
         if self.fixed is not None:
             return self.fixed.get(os.path.basename(path), {})
         st = os.stat(path)
-        key = f"{os.path.abspath(path).lower()}|{st.st_size}|{int(st.st_mtime)}"
+        key = f"{LISTS}|{os.path.abspath(path).lower()}|{st.st_size}|{int(st.st_mtime)}"
         if key in self.cache:
             return self.cache[key]
         exe = unrealpak()
@@ -138,12 +150,17 @@ class Lister:
         os.makedirs(sub, exist_ok=True)
         subprocess.run([exe, container, "-Extract", sub, f"-Filter=*{os.path.basename(inner)}"],
                        capture_output=True, text=True, errors="replace", timeout=600)
+        best = None  # the file whose folders fit `inner` furthest up (the same name can be there twice)
         for dp, _, fs in os.walk(sub):
             for f in fs:
-                full = os.path.join(dp, f)
-                if full.replace("\\", "/").lower().endswith(inner.lower().split("/")[-1]):
-                    return full
-        return None
+                rel = os.path.relpath(os.path.join(dp, f), sub).replace("\\", "/").lower().split("/")
+                want = inner.lower().split("/")
+                n = 0
+                while n < min(len(rel), len(want)) and rel[-1 - n] == want[-1 - n]:
+                    n += 1
+                if n and (best is None or n > best[0]):
+                    best = (n, os.path.join(dp, f))
+        return best[1] if best else None
 
     def save(self):
         if self.dirty:
@@ -165,8 +182,11 @@ def package_key(inner):
 
 def gamedata_rel(inner):
     p = inner.replace("\\", "/")
-    i = p.lower().find(GAMEDATA)
-    return p[i + len(GAMEDATA):] if i >= 0 else None
+    for top in (GAMEDATA, *OTHER_DATA):
+        i = p.lower().find("/" + top)
+        if i >= 0 or p.lower().startswith(top):
+            return p[i + 1 + (len(top) if top == GAMEDATA else len("gamelite/")):]
+    return None
 
 
 def cfg_target(inner):
@@ -174,6 +194,8 @@ def cfg_target(inner):
     rel = gamedata_rel(inner)
     if rel is None:
         return None
+    if rel.lower().startswith("modgamedata/"):  # a mod's own data: only the very same full path in two mods matters
+        return ("file", inner.replace("\\", "/").lower()) if re.search(r"\.cfg(_patch_.+)?$", rel, re.I) else None
     parts = rel.split("/")
     name = parts[-1]
     m = re.match(r"(.+\.cfg)_patch_.+$", name, re.I)
@@ -209,6 +231,20 @@ def patch_paths(text):
     return out
 
 
+def read_order(inner):
+    """Sort keys of a cfg under the two orders that fit what was seen in game: the later file wins a field.
+    One: by the whole path. Two: a folder's subfolders before its own files."""
+    parts = (gamedata_rel(inner) or inner).lower().split("/")
+    return tuple(parts), tuple((0, p) for p in parts[:-1]) + ((1, parts[-1]),)
+
+
+def last_read(a, b):
+    """The entry whose cfg is read later, or None when the two possible orders disagree."""
+    ka, kb = read_order(a["inner"]), read_order(b["inner"])
+    later = {ka[i] > kb[i] for i in range(2)}
+    return None if len(later) == 2 else (a if later.pop() else b)
+
+
 def overlap(a, b):
     """Paths of `a` and `b` that touch the same field (one is a prefix of the other)."""
     hits = set()
@@ -242,6 +278,8 @@ def gather(sources):
             m = mods.setdefault((name.lower(), label), {"name": name, "containers": [], "order": 0, "isYours": yours,
                                                         "source": label})
             m["containers"].append(path)
+            m.setdefault("at", {})[path] = (os.path.relpath(path, folder) if isinstance(folder, str)
+                                            and os.path.isdir(folder) else os.path.basename(path)).replace("\\", "/").lower()
             m["order"] = max(m["order"], priority(os.path.basename(path)))
     # the same mod installed and yours: keep yours (it is what you are working on)
     by_name = {}
@@ -252,9 +290,17 @@ def gather(sources):
     return list(by_name.values())
 
 
-def mount_key(entry):
-    """Sort key: later mounts (winners) sort last."""
-    return (entry["order"], os.path.basename(entry["file"]).lower())
+def winners(entries):
+    """Entries of one asset or file, the one the game uses first. At the same mount order: in a .pak the path that
+    sorts last wins, in a .utoc container the one that sorts first. Between the two kinds it is not known (.pak is
+    listed first)."""
+    paks = sorted((e for e in entries if not is_toc(e)), key=lambda e: e["at"], reverse=True)
+    tocs = sorted((e for e in entries if is_toc(e)), key=lambda e: e["at"])
+    return sorted(paks + tocs, key=lambda e: -e["order"])
+
+
+def is_toc(entry):
+    return entry["file"].lower().endswith(".utoc")
 
 
 def scan(mods, lister, only_yours=False):
@@ -273,7 +319,8 @@ def scan(mods, lister, only_yours=False):
                 continue
             for inner, sha in listed.items():
                 n += 1
-                entry = {"mod": m, "file": c, "inner": inner, "sha": sha, "order": priority(os.path.basename(c))}
+                entry = {"mod": m, "file": c, "inner": inner, "sha": sha, "order": priority(os.path.basename(c)),
+                         "at": m.get("at", {}).get(c, os.path.basename(c).lower())}
                 ct = cfg_target(inner)
                 if ct and ct[0] == "patch":
                     patches.setdefault(ct[1], []).append(entry)
@@ -288,20 +335,18 @@ def scan(mods, lister, only_yours=False):
 
     conflicts = []
 
-    def mods_of(entries):
-        es = sorted(entries, key=mount_key, reverse=True)
-        return [{"name": e["mod"]["name"], "file": os.path.basename(e["file"]), "order": e["order"]} for e in es], es
-
-    def emit(kind, what, entries, verdict, note):
-        listed, es = mods_of(entries)
+    def emit(kind, what, es, verdict, note, known=True):  # es: winner first; known: is it certain which one wins
+        listed = [{"name": e["mod"]["name"], "file": os.path.basename(e["file"]), "order": e["order"]} for e in es]
         yours = any(e["mod"]["isYours"] for e in es)
         if only_yours and not yours:
             return
-        conflicts.append({"kind": kind, "what": what, "mods": listed, "verdict": verdict, "note": note, "isYours": yours})
+        conflicts.append({"kind": kind, "what": what, "mods": listed, "verdict": verdict, "note": note, "isYours": yours,
+                          "isWinnerKnown": known})
 
     def distinct(entries):
+        """each mod's own winning copy, winner first"""
         seen = {}
-        for e in entries:
+        for e in winners(entries):
             seen.setdefault(e["mod"]["name"].lower(), e)
         return list(seen.values())
 
@@ -310,32 +355,50 @@ def scan(mods, lister, only_yours=False):
         if len(es) < 2:
             continue
         shas = {e["sha"] for e in es}
-        top = sorted(es, key=mount_key, reverse=True)
+        top = es
         if len(shas) == 1 and "" not in shas:
             emit("asset", key, es, "same", "Identical file in each: harmless.")
             continue
         tie = top[0]["order"] == top[1]["order"]
         hot = any(h in key for h in HOT)
+        known = len({is_toc(e) for e in es if e["order"] == top[0]["order"]}) == 1
         verdict = "risky" if hot else ("tie" if tie else "wins")
-        note = (f"{top[0]['mod']['name']} wins; the others' changes to it are lost."
-                + (" Same mount order: the file name decides." if tie else "")
+        note = ((f"{top[0]['mod']['name']} wins; the others' changes to it are lost." if known else
+                 "One wins and the others' changes to it are lost.")
+                + ("" if not tie else " Same mount order: the path inside ~mods decides; a higher _<N>_P makes it certain."
+                   if known else " Same mount order, in a .pak and in a .utoc: which one the game takes is not known.")
                 + (" A heavily shared asset: merge the changes or make one mod optional." if hot else ""))
-        emit("asset", key, es, verdict, note)
+        emit("asset", key, es, verdict, note, known)
 
     for key, entries in files.items():
         es = distinct(entries)
         if len(es) < 2:
             continue
-        top = sorted(es, key=mount_key, reverse=True)
+        if len({e["sha"] for e in es}) == 1 and es[0]["sha"]:
+            emit("cfg-file", key, es, "same", "Identical file in each: harmless.")
+            continue
         emit("cfg-file", key, es, "risky",
-             f"Whole-file replacements: {top[0]['mod']['name']}'s copy wins and the others' are ignored. "
-             "Ask the authors for patch files (config-files.md).")
+             f"The same file in each: {es[0]['mod']['name']}'s copy wins and the others' are ignored. "
+             + ("Fine when that mod is an add-on meant to replace it." if "/modgamedata/" in key else
+                "Ask the authors for patch files (config-files.md)."))
     # a whole-file replacement also wipes every patch's base... patches still apply on top, so no conflict there.
 
     with tempfile.TemporaryDirectory(prefix="zc_conflicts_") as tmp:
         for target, entries in patches.items():
-            es = distinct(entries)
-            if len(es) < 2:
+            if len({e["mod"]["name"].lower() for e in entries}) < 2:
+                continue
+            es, same = [], {}
+            for e in winners(entries):  # the very same path twice: only one copy is ever read
+                same.setdefault(e["inner"].lower(), []).append(e)
+            for copies in same.values():
+                es.append(copies[0])
+                each = distinct(copies)
+                if len(each) > 1:
+                    harmless = len({e["sha"] for e in each}) == 1 and each[0]["sha"]
+                    emit("cfg-file", gamedata_rel(each[0]["inner"]).lower(), each, "same" if harmless else "risky",
+                         "Identical file in each: harmless." if harmless else
+                         f"The same file in each: {each[0]['mod']['name']}'s copy is read, the others' are not.")
+            if len({e["mod"]["name"].lower() for e in es}) < 2:
                 continue
             paths = []
             for e in es:
@@ -349,16 +412,23 @@ def scan(mods, lister, only_yours=False):
                     errors.append(f"{e['inner']}: {err}")
                     paths.append(None)
             if any(p is None for p in paths):
-                emit("cfg", target, es, "tie",
-                     "Several mods patch this file; their patches could not all be read, so fields may overlap.")
+                emit("cfg", target, distinct(es), "tie",
+                     "Several mods patch this file; their patches could not all be read, so fields may overlap.",
+                     known=False)
                 continue
             for i in range(len(es)):
                 for j in range(i + 1, len(es)):
+                    if es[i]["mod"]["name"].lower() == es[j]["mod"]["name"].lower():
+                        continue
+                    last = last_read(es[i], es[j])
+                    pair = [es[j], es[i]] if last is es[j] else [es[i], es[j]]
+                    names = [os.path.basename(e["inner"]) for e in pair]
                     for hit in sorted(overlap(paths[i], paths[j]))[:20]:
-                        pair = [es[i], es[j]]
-                        top = sorted(pair, key=mount_key, reverse=True)
-                        emit("cfg", f"{target} › {' › '.join(hit)}", pair, "wins",
-                             f"Both patch this field; {top[0]['mod']['name']} loads later and wins it.")
+                        emit("cfg", f"{target} › {' › '.join(hit)}", pair, "wins" if last else "tie",
+                             f"Both patch this field; {pair[0]['mod']['name']} wins it: {names[0]} is read after {names[1]}."
+                             if last else f"Both patch this field from different folders ({names[0]}, {names[1]}); which one "
+                             "is read last is not known. Patches in the same folder are read by name.",
+                             known=bool(last))
 
     order = {"risky": 0, "tie": 1, "wins": 2, "same": 3}
     conflicts.sort(key=lambda c: (not c["isYours"], order[c["verdict"]], c["what"]))

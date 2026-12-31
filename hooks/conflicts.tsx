@@ -30,7 +30,7 @@ const MARK: Record<Conflict['verdict'], { mark: string; color?: string; label: s
 
 /** One conflict as a line for Claude. */
 export function conflictLine(c: Conflict): string {
-  return `[${c.kind}] ${c.what}: ${c.mods.map((m, i) => `${i === 0 ? 'winner ' : ''}${m.name} (${m.file}, order ${m.order})`).join(' vs ')}. ${c.note}`
+  return `[${c.kind}] ${c.what}: ${c.mods.map((m, i) => `${i === 0 && c.isWinnerKnown !== false ? 'winner ' : ''}${m.name} (${m.file}, order ${m.order})`).join(' vs ')}. ${c.note}`
 }
 
 async function scan($: Engine) {
@@ -179,8 +179,10 @@ export function registerConflicts(on: On) {
               <Text bold wrap="truncate">{c.what}</Text>
             </Box>
             <Box flexDirection="row" gap={1} paddingLeft={2} flexWrap="wrap">
-              <Text color="success">{`wins: ${c.mods[0]?.name ?? '?'}`}</Text>
-              <Text dimColor>{`over ${c.mods.slice(1).map(x => x.name).join(', ')}`}</Text>
+              {c.isWinnerKnown === false
+                ? <Text>{`winner not known: ${c.mods.map(x => x.name).join(', ')}`}</Text>
+                : <Text color="success">{`wins: ${c.mods[0]?.name ?? '?'}`}</Text>}
+              {c.isWinnerKnown === false ? null : <Text dimColor>{`over ${c.mods.slice(1).map(x => x.name).join(', ')}`}</Text>}
               {c.isYours ? <Text color={ORANGE}>yours</Text> : null}
               <Button key={`ask:${i}`} dimColor onPress={() => void $.prompt.submit({
                 text: `zonecraft's conflict check found this conflict:\n${conflictLine(c)}\nWhat does it break in game, and how do we resolve it (load order, a patch file instead, merging, or making one mod optional)?`,

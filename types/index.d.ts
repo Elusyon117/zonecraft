@@ -221,6 +221,8 @@ export type Conflict = {
   /** Mods involved, the winner first. */
   mods: { name: string; file: string; order: number }[]
   verdict: 'same' | 'wins' | 'tie' | 'risky'
+  /** false: one of them wins, but which one is not certain (then `mods` has no winner first) */
+  isWinnerKnown?: boolean
   note: string
   /** Whether a mod of yours is involved. */
   isYours: boolean
